@@ -772,7 +772,7 @@ async function setup() {
                     return;
                 }
 
-                const favourites = shuffle(data.favourites || []);
+                const favourites = data.customOrder ? (data.favourites || []) : shuffle(data.favourites || []);
                 const template = document.createElement("template");
                 template.innerHTML = container.trim();
                 const content = template.content.cloneNode(true);

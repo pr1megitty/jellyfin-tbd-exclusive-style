@@ -118,6 +118,20 @@ public class TbdExclusiveActivityController : ControllerBase
                 parentalRatingScore = new MediaBrowser.Model.Entities.ParentalRatingScore((int)maximumParentRating, maximumParentRatingSubscore);
             }
 
+            // Fixed order chosen in the plugin settings (null = shuffle as before)
+            List<Guid>? customOrder = null;
+            if (_config.Mode == "FAVOURITES" && _config.OrderMode == "CUSTOM")
+            {
+                customOrder = new List<Guid>();
+                foreach (string rawId in _config.OrderedItemIds)
+                {
+                    if (Guid.TryParse(rawId, out Guid parsedId))
+                    {
+                        customOrder.Add(parsedId);
+                    }
+                }
+            }
+
             // If not showing random media, collect the editor user's favourited items
             if (_config.Mode == "FAVOURITES")
             {
@@ -141,9 +155,14 @@ public class TbdExclusiveActivityController : ControllerBase
                         MinCriticRating = minimumCriticRating,
                         MaxParentalRating = parentalRatingScore,
                         HasParentalRating = mustHaveParentRating,
-                        OrderBy = new[] { (ItemSortBy.Random, SortOrder.Ascending) }
+                        OrderBy = customOrder == null
+                            ? new[] { (ItemSortBy.Random, SortOrder.Ascending) }
+                            : new[] { (ItemSortBy.SortName, SortOrder.Ascending) }
                     };
-                    query.Limit = _config.RandomMediaCount * 2;
+                    if (customOrder == null)
+                    {
+                        query.Limit = _config.RandomMediaCount * 2;
+                    }
                     initialResult = _libraryManager.GetItemList(query).ToList();
 
                     // Get ids of items in the favourites list
@@ -167,7 +186,7 @@ public class TbdExclusiveActivityController : ControllerBase
                         IncludeItemTypes = [BaseItemKind.Series, BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Season], // Editor may have favourited individual episodes or seasons - we will handle this later
                         IsPlayed = _config.ShowPlayed ? null : false
                     };
-                    result = PrepareResult(query, activeUser);
+                    result = PrepareResult(query, activeUser, customOrder);
 
                     // If the result is empty (i.e. the active user doesn't have access to any of the items), fallback to random mode.
                     resultsEmpty = result.Count == 0;
@@ -440,6 +459,7 @@ public class TbdExclusiveActivityController : ControllerBase
             }
 
             response.Add("favourites", items);
+            response.Add("customOrder", customOrder != null);
             response.Add("autoplay", _config.EnableAutoplay);
             response.Add("showAutoplayButton", _config.ShowAutoplayButton);
             response.Add("autoplayInterval", _config.AutoplayInterval * 1000);
@@ -481,9 +501,27 @@ public class TbdExclusiveActivityController : ControllerBase
         return parent;
     }
 
-    private List<BaseItem> PrepareResult(InternalItemsQuery query, Jellyfin.Database.Implementations.Entities.User? activeUser)
+    private List<BaseItem> PrepareResult(InternalItemsQuery query, Jellyfin.Database.Implementations.Entities.User? activeUser, List<Guid>? customOrder = null)
     {
         List<BaseItem> initialResult = _libraryManager.GetItemList(query).ToList();
+
+        // Fixed order: listed items first (in the saved order), anything new after them by name
+        if (customOrder != null)
+        {
+            Dictionary<Guid, int> positions = new Dictionary<Guid, int>();
+            for (int idx = 0; idx < customOrder.Count; idx++)
+            {
+                if (!positions.ContainsKey(customOrder[idx]))
+                {
+                    positions[customOrder[idx]] = idx;
+                }
+            }
+
+            initialResult = initialResult
+                .OrderBy(x => positions.TryGetValue(x.Id, out int pos) ? pos : int.MaxValue)
+                .ThenBy(x => x.Name ?? "", StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
         List<BaseItem> result = [];
 
         // Randomly add items until we run out or reach the admin-set cap
@@ -492,7 +530,7 @@ public class TbdExclusiveActivityController : ControllerBase
 
         for (int i = 0; i < _config.RandomMediaCount && i < max; i++)
         {
-            BaseItem initItem = initialResult[random.Next(initialResult.Count)];
+            BaseItem initItem = customOrder != null ? initialResult[0] : initialResult[random.Next(initialResult.Count)];
             var shiftItem = initItem;
 
             // Seasons and episodes are kept as themselves (not swapped for the parent series),
