@@ -220,6 +220,24 @@
                         </select>
                     </div>
 
+                    <div id="OrderSection" style="display:none;">
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="OrderMode">Order of items</label>
+                            <select is="emby-select" id="OrderMode" name="OrderMode" class="emby-select-withcolor emby-select">
+                                <option value="RANDOM">Random (shuffled every time the page loads)</option>
+                                <option value="CUSTOM">Custom order (fixed, set below)</option>
+                            </select>
+                            <div class="fieldDescription">With a custom order the carousel always shows the same items in the same order, after every refresh, login and server restart. The first item in the list is the centre poster.</div>
+                        </div>
+
+                        <div id="OrderListContainer" style="display:none;">
+                            <h3 class="checkboxListLabel">Order (top = first):</h3>
+                            <div id="OrderListMessage" class="fieldDescription"></div>
+                            <div id="OrderList"></div>
+                            <div class="fieldDescription">Use the arrows to move an item. Click Save when you are done. Newly favourited items appear at the bottom of the list. Only the first "Maximum items shown" items are displayed in the carousel.</div>
+                        </div>
+                    </div>
+
                     <div id="NewTimeLimit-container" class="selectContainer" style="display:none;">
                         <label class="selectLabel" for="NewTimeLimitSelect">Show items released in the last:</label>
                         <select is="emby-select" id="NewTimeLimitSelect" name="NewTimeLimit" class="emby-select-withcolor emby-select">
@@ -434,6 +452,82 @@
 
                 var pluginId = "f941e6d6-600a-474d-83bd-8e979e8747a0";
 
+                var orderState = { loaded: false, items: [] };
+
+                function orderItemLabel(it) {
+                    if (it.Type === 'Season') {
+                        return (it.IndexNumber === 0 ? 'Specials' : 'S' + it.IndexNumber) + ' \u00b7 ' + (it.SeriesName || it.Name);
+                    }
+                    if (it.Type === 'Episode') {
+                        return 'S' + it.ParentIndexNumber + 'E' + it.IndexNumber + ' \u00b7 ' + (it.SeriesName || it.Name);
+                    }
+                    return it.Name + (it.ProductionYear ? ' (' + it.ProductionYear + ')' : '');
+                }
+
+                function renderOrderList() {
+                    var list = $('#OrderList').empty();
+                    orderState.items.forEach(function (item, index) {
+                        var row = $('<div>').css({ display: 'flex', alignItems: 'center', gap: '0.4em', padding: '0.35em 0', borderBottom: '1px solid #292929c2' });
+                        row.append($('<span>').css({ width: '2em', opacity: 0.6, textAlign: 'right' }).text(index + 1));
+                        row.append($('<span>').css({ flex: 1, marginLeft: '0.6em' }).text(item.label + '  [' + item.type + ']'));
+                        var mk = function (text, title, disabled, handler) {
+                            return $('<button type="button">').text(text).attr('title', title).prop('disabled', disabled)
+                                .css({ minWidth: '2.4em', padding: '0.3em 0.5em', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.35 : 1 })
+                                .on('click', handler);
+                        };
+                        row.append(mk('\u2912', 'Move to top', index === 0, function () {
+                            orderState.items.unshift(orderState.items.splice(index, 1)[0]); renderOrderList();
+                        }));
+                        row.append(mk('\u2191', 'Move up', index === 0, function () {
+                            var t = orderState.items[index - 1]; orderState.items[index - 1] = orderState.items[index]; orderState.items[index] = t; renderOrderList();
+                        }));
+                        row.append(mk('\u2193', 'Move down', index === orderState.items.length - 1, function () {
+                            var t = orderState.items[index + 1]; orderState.items[index + 1] = orderState.items[index]; orderState.items[index] = t; renderOrderList();
+                        }));
+                        list.append(row);
+                    });
+                }
+
+                function loadOrderList(userId, savedOrder) {
+                    orderState.loaded = false;
+                    if (!userId || userId == 'none') {
+                        $('#OrderListMessage').text('Choose a favourites user above first.');
+                        $('#OrderList').empty();
+                        return;
+                    }
+                    $('#OrderListMessage').text('Loading favourites...');
+                    var url = ApiClient.getUrl('/Items?userId=' + userId + '&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Series,Movie,Season,Episode&SortBy=SortName&Fields=ProductionYear');
+                    ApiClient.fetch({ url: url, type: 'GET' }).then(function (response) {
+                        response.json().then(function (data) {
+                            var byId = {};
+                            (data.Items || []).forEach(function (it) {
+                                byId[it.Id] = { id: it.Id, label: orderItemLabel(it), type: it.Type };
+                            });
+                            var items = [];
+                            (savedOrder || []).forEach(function (rawId) {
+                                var id = String(rawId).replace(/-/g, '').toLowerCase();
+                                if (byId[id]) { items.push(byId[id]); delete byId[id]; }
+                            });
+                            Object.keys(byId).forEach(function (id) { items.push(byId[id]); });
+                            orderState.items = items;
+                            orderState.loaded = true;
+                            $('#OrderListMessage').text(items.length ? '' : 'This user has no favourites yet.');
+                            renderOrderList();
+                        });
+                    }, function () {
+                        $('#OrderListMessage').text('Could not load the favourites list.');
+                    });
+                }
+
+                $('#EditorUserId').on('change', function () {
+                    var current = orderState.items.map(function (x) { return x.id; });
+                    loadOrderList($(this).val(), current);
+                });
+
+                $('#OrderMode').on('change', function () {
+                    $('#OrderListContainer').toggle($(this).val() == 'CUSTOM');
+                });
+
                 $('.tbdExclusiveConfigurationPage').on('pageshow', function (event) {
 
                     var page = this;
@@ -450,6 +544,8 @@
                         $('#RandomMode').first().prop('checked', config.Mode == 'RANDOM');
                         $('#CollectionsMode').first().prop('checked', config.Mode == 'COLLECTIONS');
                         $('#NewMode').first().prop('checked', config.Mode == 'NEW');
+                        $('#OrderMode').val(config.OrderMode || 'RANDOM');
+                        $('#OrderListContainer').toggle((config.OrderMode || 'RANDOM') == 'CUSTOM');
                         $('#RandomMediaCount').val(config.RandomMediaCount);
                         $('#MinimumRating').val(config.MinimumRating);
                         $('#MinimumCriticRating').val(config.MinimumCriticRating);
@@ -475,6 +571,10 @@
 
                         if (config.Mode == 'FAVOURITES') {
                             $('#EditorUserId-container').show();
+                            $('#OrderSection').show();
+                            if (config.EditorUserId) {
+                                loadOrderList(config.EditorUserId, config.OrderedItemIds || []);
+                            }
                         } else if (config.Mode == 'COLLECTIONS') {
                             $('#CollectionsList-container').show();
                         } else if (config.Mode == "NEW") {
@@ -666,6 +766,11 @@
                         });
                         config.SelectedCollections = selectedCollections;
 
+                        config.OrderMode = $('#OrderMode').val();
+                        if (orderState.loaded) {
+                            config.OrderedItemIds = orderState.items.map(function (x) { return x.id; });
+                        }
+
                         config.NewTimeLimit = $("#NewTimeLimitSelect").val();
                         config.BannerHeight = $("#BannerHeightSelect").val();
                         config.Heading = $('#Heading').first().val();
@@ -681,6 +786,7 @@
 
                 $('input[name="mode"], #EnableAutoplay').on('change', function() {
                     $('#EditorUserId-container').toggle($('#FavouritesMode').is(':checked'));
+                    $('#OrderSection').toggle($('#FavouritesMode').is(':checked'));
                     $('#CollectionsList-container').toggle($('#CollectionsMode').is(':checked'));
                     $('#NewTimeLimit-container').toggle($('#NewMode').is(':checked'));
                     $('#AutoplayInterval-container').toggle($('#EnableAutoplay').is(':checked'));

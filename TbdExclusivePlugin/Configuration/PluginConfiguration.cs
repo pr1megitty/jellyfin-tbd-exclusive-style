@@ -33,6 +33,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public string[] SelectedCollections { get; set; } = [];
 
+    // "RANDOM" (shuffled every load) or "CUSTOM" (fixed order from OrderedItemIds). Only used in Favourites mode.
+    public string OrderMode { get; set; } = "RANDOM";
+
+    // Item ids in the order they should appear when OrderMode is "CUSTOM".
+    public string[] OrderedItemIds { get; set; } = [];
+
     public bool EnableAutoplay { get; set; } = true;
 
     public bool ShowAutoplayButton { get; set; } = true;
