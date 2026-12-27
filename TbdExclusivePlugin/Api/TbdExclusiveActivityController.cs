@@ -5,6 +5,7 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Extensions;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -150,7 +151,7 @@ public class TbdExclusiveActivityController : ControllerBase
                     {
                         IsFavorite = true,
                         IncludeItemsByName = true,
-                        IncludeItemTypes = [BaseItemKind.Series, BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Season], // Editor may have favourited individual episodes or seasons - we will handle this later
+                        IncludeItemTypes = [BaseItemKind.Series, BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Season, BaseItemKind.BoxSet], // Editor may have favourited collections, individual episodes or seasons - we will handle this later
                         MinCommunityRating = minimumRating,
                         MinCriticRating = minimumCriticRating,
                         MaxParentalRating = parentalRatingScore,
@@ -183,7 +184,7 @@ public class TbdExclusiveActivityController : ControllerBase
                     query = new InternalItemsQuery(activeUser)
                     {
                         ItemIds = [.. itemIds],
-                        IncludeItemTypes = [BaseItemKind.Series, BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Season], // Editor may have favourited individual episodes or seasons - we will handle this later
+                        IncludeItemTypes = [BaseItemKind.Series, BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Season, BaseItemKind.BoxSet], // Editor may have favourited collections, individual episodes or seasons - we will handle this later
                         IsPlayed = _config.ShowPlayed ? null : false
                     };
                     result = PrepareResult(query, activeUser, customOrder);
@@ -544,9 +545,11 @@ public class TbdExclusiveActivityController : ControllerBase
             }
             else
             {
+                // A collection lives in the Collections library, so match on the libraries its contents come from
+                IEnumerable<Guid> libraryIds = shiftItem is BoxSet boxSet ? boxSet.GetLibraryFolderIds() : shiftItem.GetAncestorIds();
                 foreach (String filteredLibraryId in _config.FilteredLibraries)
                 {
-                    if (shiftItem.GetAncestorIds().Contains(Guid.Parse(filteredLibraryId)))
+                    if (libraryIds.Contains(Guid.Parse(filteredLibraryId)))
                     {
                         inFilteredLibrary = true;
                     }

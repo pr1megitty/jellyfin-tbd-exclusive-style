@@ -496,12 +496,12 @@
                         return;
                     }
                     $('#OrderListMessage').text('Loading favourites...');
-                    var url = ApiClient.getUrl('/Items?userId=' + userId + '&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Series,Movie,Season,Episode&SortBy=SortName&Fields=ProductionYear');
+                    var url = ApiClient.getUrl('/Items?userId=' + userId + '&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Series,Movie,Season,Episode,BoxSet&SortBy=SortName&Fields=ProductionYear');
                     ApiClient.fetch({ url: url, type: 'GET' }).then(function (response) {
                         response.json().then(function (data) {
                             var byId = {};
                             (data.Items || []).forEach(function (it) {
-                                byId[it.Id] = { id: it.Id, label: orderItemLabel(it), type: it.Type };
+                                byId[it.Id] = { id: it.Id, label: orderItemLabel(it), type: it.Type === 'BoxSet' ? 'Collection' : it.Type };
                             });
                             var items = [];
                             (savedOrder || []).forEach(function (rawId) {
